@@ -124,6 +124,17 @@ temperature-0 answer, and report how often ties happened.
 **3. Cost.** 5 × 200 × 2 (B1 and B2) = 2,000 calls. Still free tier, but add the
 sleep and resume logic you already have.
 
+**Decided (2026-12-06), before any Experiment B run:**
+- **Model and cell: DeepSeek few-shot, reasoning off** (best DeepSeek cell in V1, 0.700). Not Groq:
+  its free tier caps at 1,000 requests/day, so 2,000 Groq calls would take 2–3 days; DeepSeek has no cap.
+- **B1: five fresh temperature-0 runs.** V1's run is two weeks older, so it is compared separately as a
+  **drift check** (does it differ from today's runs more than they differ from each other?) rather
+  than counted as run 1.
+- **B2 tie rule:** plurality of the five votes; on a 2-2-1 split, fall back to **B1 run 1's**
+  temperature-0 answer. Ties are counted and reported.
+- Outputs: `results/repeats/deepseek_fewshot_t0_run{1..5}.jsonl` and `..._t0.7_run{1..5}.jsonl`.
+  Variance and voting: `src/repeats.py`.
+
 ### The interesting cross-check
 
 Tweets where the five runs **disagree** should correlate with your V1 failure

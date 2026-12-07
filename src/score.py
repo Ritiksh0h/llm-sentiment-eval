@@ -1,6 +1,7 @@
 """Score a results file: python src/score.py results/deepseek_zeroshot.jsonl"""
 import json
 import math
+import statistics
 import sys
 
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
@@ -17,7 +18,16 @@ print(f"{sys.argv[1]}: {len(rows)} rows")
 print(f"Accuracy: {acc:.3f}  (95% CI ±{ci:.3f})")
 print(f"Unparseable: {y_pred.count('unparseable')} (counted as wrong)")
 print(f"Non-exact replies (not a bare lowercase label): "
-      f"{sum(r['raw_response'].strip() not in LABELS for r in rows)}\n")
+      f"{sum(r['raw_response'].strip() not in LABELS for r in rows)}")
+# Cost and health, only for runs that logged per-call usage (v1's files didn't).
+if "latency_ms" in rows[0]:
+    tok = lambda k: [r[k] or 0 for r in rows]
+    print(f"Per call: median {statistics.median(tok('latency_ms')):.0f} ms, mean "
+          f"{statistics.mean(tok('prompt_tokens')):.0f} prompt + {statistics.mean(tok('completion_tokens')):.0f} "
+          f"completion tokens; run total {sum(tok('prompt_tokens')) + sum(tok('completion_tokens')):,} tokens")
+    print(f"Truncated: {sum(r['finish_reason'] == 'length' for r in rows)}, "
+          f"empty reasoning trace: {sum(not r['reasoning'] for r in rows)}")
+print()
 print(classification_report(y_true, y_pred, labels=LABELS, digits=3, zero_division=0))
 
 # Unparseable gets its own column so each row sums to the class count.

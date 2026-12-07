@@ -11,6 +11,12 @@ detectable amount. What the model changes is *which* tweets get which answer. De
 the other two models on 43–61 tweets, two to three times what a prompt swap changes (18–25). Qwen and
 Nemotron behave almost identically, and each model family has its own stable way of getting "neutral" wrong.
 
+**v2 Part 1** re-ran the same 200 tweets with each model's native reasoning on, and repeated one cell
+ten times. Reasoning still doesn't move accuracy, but it makes the models **converge**: DeepSeek and Qwen
+stop disagreeing about neutral (58 → 24 different answers on few-shot). Rerunning an identical
+temperature-0 run changes about 6 answers, so a quarter to a third of v1's prompt effect was noise,
+while the model effect sits well above it. Across 19 paired significance tests so far, none is significant.
+
 ## Dataset
 
 TweetEval sentiment (`cardiffnlp/tweet_eval`, config `sentiment`), test split: 12,284 tweets.
@@ -25,35 +31,43 @@ integers to strings once, in `src/load_data.py`, from the dataset's own metadata
 
 ## Method
 
-| | Provider | Model | Reasoning |
-|---|---|---|---|
-| **DeepSeek** | DeepSeek API | `deepseek-flash` (DeepSeek-V4.1-Flash) | off (`thinking: {type: disabled}`) |
-| **Groq** | Groq | `qwen/qwen3.8-27b` | off (`reasoning_effort: none`) |
-| **Nemotron** | NVIDIA API | `nvidia/nemotron-3-ultra-550b-a55b` | off (`enable_thinking: false`) |
+| | Provider | Model | Reasoning off (v1) | Reasoning on (v2 Part 1) |
+|---|---|---|---|---|
+| **DeepSeek** | DeepSeek API | `deepseek-flash` (DeepSeek-V4.1-Flash) | `thinking: {type: disabled}` | `thinking: {type: enabled}`, `reasoning_effort: high` |
+| **Groq** | Groq | `qwen/qwen3.8-27b` | `reasoning_effort: none` | `reasoning_effort: high` |
+| **Nemotron** | NVIDIA API | `nvidia/nemotron-3-ultra-550b-a55b` | `enable_thinking: false` | not run (about 20 s per call) |
 
-- **Reasoning off for every model.** All three reason by default; chain-of-thought is out of scope, so
-  each run measures direct answers. On Groq this ruled out `gpt-oss-120b` / `20b`, which can't turn reasoning off.
-- **Same settings everywhere:** temperature 0, `max_tokens` 50, one user message per tweet, run in November 2026.
+- **Reasoning.** All three models reason by default. v1 turned it off to measure direct answers; on Groq
+  this ruled out `gpt-oss-120b` / `20b`, which can't turn reasoning off. v2 Part 1 turns on the models'
+  **native** reasoning (not a "think step by step" prompt): the trace comes back in its own field, so the
+  answer is still a bare label and every trace is logged. On Groq's Qwen, `reasoning_effort: default` or
+  leaving it out gives *no* reasoning; only `low` / `medium` / `high` do. "High" is DeepSeek's own default level.
+- **Same settings everywhere:** temperature 0, one user message per tweet; `max_tokens` 50 with reasoning
+  off, 4,000 with it on. The one exception is the self-consistency runs, at temperature 0.7.
+  v1 ran in November 2026, Part 1's reasoning runs on 25 November, and its repeat runs on 6 December.
 - **Prompts.** [`prompts/zero_shot.txt`](prompts/zero_shot.txt) asks for exactly one word.
   [`prompts/few_shot.txt`](prompts/few_shot.txt) is the same instruction word for word plus three
   examples, one per class, drawn at random (seed 42) from the **train** split (train ids 33445, 8027, 2095)
   and checked not to appear anywhere in the test split. They were not hand-picked.
 - **Parsing.** Lowercase the reply; if exactly one of the three label words appears, that's the label,
   otherwise `unparseable`. Unparseable replies are **counted as wrong**. The raw reply is always kept.
-  In practice all 1,200 replies were a bare lowercase label, so the parser's leniency never mattered.
+  In practice all 4,000 replies, across v1 and v2 Part 1, were a bare lowercase label, so the parser's
+  leniency never mattered.
 - **Statistics.** 95% confidence intervals use the normal approximation (about ±6 points at n = 200).
-  Runs are compared with an exact McNemar test, since every run sees the same tweets.
+  Runs are compared with an exact McNemar test, since every run sees the same tweets. Repeat runs are
+  summarised by their accuracy spread and how many tweets change label ([`src/repeats.py`](src/repeats.py)).
 
 ## Results
 
-| Accuracy (macro F1) | Zero-shot | Few-shot |
-|---|---|---|
-| **DeepSeek** | 0.680 (0.683) | 0.700 (0.704) |
-| **Groq** | **0.735** (0.716) | 0.710 (0.684) |
-| **Nemotron** | 0.715 (0.689) | 0.730 (**0.723**) |
+| Accuracy (macro F1) | Zero-shot | Few-shot | Zero-shot + reasoning | Few-shot + reasoning |
+|---|---|---|---|---|
+| **DeepSeek** | 0.680 (0.683) | 0.700 (0.704) | 0.695 (0.682) | **0.735** (0.727) |
+| **Groq** | **0.735** (0.716) | 0.710 (0.684) | 0.725 (0.718) | **0.735** (**0.728**) |
+| **Nemotron** | 0.715 (0.689) | 0.730 (0.723) | — | — |
 
 Each accuracy is about ±0.06 (95% CI). Unparseable replies: **0 in every cell**, so on these models
-prompt design had no visible effect on output format.
+neither the prompt nor reasoning had any visible effect on output format. The reasoning columns are
+v2 Part 1, covered in [their own section](#v2-part-1-native-reasoning) below; the rest of this section is v1.
 
 | Run | neg P | neg R | neg F1 | neu P | neu R | neu F1 | pos P | pos R | pos F1 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -181,24 +195,108 @@ about the 2016 plagiarism story.
 Three models gave the identical wrong answer on 25 of the 53 tweets. Different model families agreeing
 against the human label is more likely label noise or genuine ambiguity than a weakness of one model.
 
+## v2 Part 1: native reasoning
+
+Same 200 tweets and prompts as v1, with each model's native reasoning on ([`PLAN_V2.md`](PLAN_V2.md),
+Experiment A).
+
+| Run | Reasoning off (v1) | Reasoning on | Answers changed | Fixed / broke | McNemar p |
+|---|---|---|---|---|---|
+| DeepSeek zero-shot | 0.680 | 0.695 | 55 | 26 / 23 | 0.78 |
+| DeepSeek few-shot | 0.700 | 0.735 | 38 | 21 / 14 | 0.31 |
+| Groq zero-shot | 0.735 | 0.725 | 30 | 13 / 15 | 0.85 |
+| Groq few-shot | 0.710 | 0.735 | 28 | 16 / 11 | 0.44 |
+
+**Reasoning doesn't move accuracy, but it makes the two models converge.**
+
+| | Neutral recall (DeepSeek / Groq) | Neutral predictions (DeepSeek / Groq) | Answers that differ between the two |
+|---|---|---|---|
+| Zero-shot, reasoning off | 0.72 / 0.42 | 91 / 37 | 61 |
+| Zero-shot, reasoning on | 0.43 / 0.52 | 42 / 51 | 34 |
+| Few-shot, reasoning off | 0.73 / 0.34 | 89 / 32 | 58 |
+| Few-shot, reasoning on | **0.52 / 0.52** | 52 / 50 | **24** |
+
+The traces show why ([`results/reasoning_disagreements.md`](results/reasoning_disagreements.md) has 30 of
+them, with the fixes and breaks for every run). With reasoning on, both models deliberate about the
+neutral line and settle on the same rule: label the stated emotion, not the topic. DeepSeek's changed
+answers almost all leave neutral. It fixes ads and announcements ("Honouring the stories & cultures…
+exhibition": "Likely positive") but now reads stance or sarcasm into tweets the annotators called
+neutral ("Where were they during the height of Obama's Admin?": "rhetorical question, perhaps
+questioning hypocrisy"). Qwen's changes almost all move into neutral. It now calls flatly reported bad news
+neutral ("#Daesh has called on its militants…": "neutral reporting"), but also tech news the annotators
+called positive. The errors that remain sit on the inconsistent neutral/positive line v1's failure
+analysis found, so fixes and breaks nearly cancel.
+
+**Cost.** v1 didn't log tokens, but the repeat runs below give DeepSeek few-shot a reasoning-off baseline:
+
+| Per call | DeepSeek few-shot, off | DeepSeek few-shot, on | Groq few-shot, on |
+|---|---|---|---|
+| Median latency | 504 ms | 1,274 ms | 628 ms |
+| Prompt + output tokens | 160 + 1 | 186 + 110 | 214 + 144 |
+
+For DeepSeek few-shot, reasoning costs 1.8× the tokens (110× the output tokens) and 2.5× the latency, for
+3.5 points that aren't significant. On Groq's free tier, the two reasoning runs also hit the per-minute
+token limit about 150 times.
+
+## v2 Part 1: variance at temperature 0
+
+Is temperature 0 repeatable? DeepSeek few-shot, reasoning off, run five times unchanged ([`PLAN_V2.md`](PLAN_V2.md),
+Experiment B1). DeepSeek was used instead of Groq because Groq's free tier caps at 1,000 requests a day.
+
+| | Result |
+|---|---|
+| Accuracy per run | 0.695, 0.690, 0.705, 0.695, 0.695 (range 1.5 points, SD 0.005) |
+| Tweets whose label changed across the five runs | 12 of 200 (6%), all real label changes, none just formatting |
+| Answers that differ between two identical runs | 3–9, average 6 |
+
+- **Rerun noise is small next to sampling noise.** It's about ±1 point, against ±6 from having only 200
+  tweets, so v1's conclusions stand.
+- **But it eats into the prompt effect.** A prompt swap changed 18–25 answers in v1, and an identical
+  rerun changes about 6, so a quarter to a third of v1's "prompt effect" was noise. Model swaps (43–61
+  answers) are far above it, which strengthens the finding that model choice matters more than the prompt.
+- **No clear drift.** v1's run of this cell (24 November) differs from the new runs on 6–12 answers, against
+  3–9 among the new runs themselves. None of those comparisons is significant (p ≥ 0.73).
+
+## v2 Part 1: self-consistency
+
+The same cell, run five times at temperature 0.7 and decided by majority vote ([`PLAN_V2.md`](PLAN_V2.md),
+Experiment B2). The tie rule was fixed before running: on a 2-2-1 split, use the temperature-0 run 1 answer.
+
+| | Accuracy |
+|---|---|
+| Single runs at temperature 0.7 | 0.685–0.730 (SD 0.018, 3.5× the spread at temperature 0) |
+| **Majority vote of the five** | **0.720** |
+| Single run at temperature 0 | 0.695 |
+
+- **Voting gains 2.5 points, but not significantly** (9 tweets fixed, 4 broken, p = 0.27), and it costs five
+  times the calls. There were 0 ties, so the tie rule never applied.
+- **Unanimity is a confidence signal.** 79% of tweets got the same answer in all five runs and were right
+  77% of the time; the 42 split tweets were right only 49% of the time. At temperature 0 it's 71% vs 43%.
+- **Flip-flopping flags ambiguous tweets, not bad labels.** Split tweets are about twice as likely to be
+  among v1's 53 analysed errors (43%, against 26% of all tweets), spread across sarcasm, mixed sentiment,
+  missing context and the neutral-boundary buckets. But they're barely over-represented among the 25 tweets
+  all three models got wrong the same way (17% vs 12%), which is where label noise and the neutral
+  convention sit. Self-consistency can't find those.
+
 ## Limitations
 
 - **Small sample.** 200 tweets gives about ±6 points of uncertainty per run, and no difference here is
   significant. Differences of a point or two are noise.
 - **Possible training contamination.** TweetEval (2020) is public and predates all three models, so part
   of any score may be memorisation rather than capability.
-- **One run per cell, no variance estimate.** Temperature 0 isn't fully deterministic on hosted APIs:
-  two identical test calls to DeepSeek returned `positive` and `Positive`.
+- **Variance and self-consistency come from one cell** (DeepSeek few-shot, reasoning off). Groq, the
+  other prompts, and reasoning-on runs may be more or less stable. Every other cell is a single run.
 - **Gold labels contain noise.** See the three disputed labels above, and the inconsistent
   neutral/positive line for factual tweets.
 - **Balanced sample, not real-world mix.** Real TweetEval is 48% neutral, the class where the models
   differ most, so accuracy (and possibly the ranking) on the natural distribution would differ.
-- **Reasoning was turned off.** These models reason by default; the results say nothing about how
-  they'd do with it on.
+- **Reasoning was tested one way.** Native reasoning at one effort level ("high"), on the same 200
+  tweets, so it shares the small-sample limit. Prompted chain-of-thought and Nemotron with reasoning
+  weren't run.
 - **One instruction wording, three random examples.** The few-shot result says nothing about a
   carefully written prompt or well-chosen examples.
 - **Hosted models are a snapshot.** Aliases such as `deepseek-flash` can be updated without notice; the
-  numbers reflect November 2026.
+  numbers reflect November–December 2026. A two-week drift check on one DeepSeek cell found no clear change.
 - **The failure buckets are one person's judgement**, with no second annotator. The neutral-definition
   fix came from reading these test errors, so testing it on the same 200 tweets would be tuning on the
   test set. It needs a fresh sample.
@@ -221,6 +319,21 @@ cp .env.example .env        # fill in DEEPSEEK_API_KEY, GROQ_API_KEY and NVIDIA_
 
 .venv/bin/python src/score.py results/groq_zeroshot.jsonl                              # one run
 .venv/bin/python src/score.py results/deepseek_zeroshot.jsonl results/groq_zeroshot.jsonl  # + paired test
+
+# v2 Part 1, Experiment A: native reasoning on (writes results/<model>_<prompt>_reason.jsonl)
+.venv/bin/python src/run_eval.py deepseek zero_shot --reason   # likewise deepseek few_shot, groq zero_shot, groq few_shot
+.venv/bin/python src/score.py results/deepseek_zeroshot_reason.jsonl results/deepseek_zeroshot.jsonl
+
+# v2 Part 1, Experiment B: five repeats at temperature 0 and at 0.7 (writes results/repeats/)
+for k in 1 2 3 4 5; do
+  .venv/bin/python src/run_eval.py deepseek few_shot --temperature 0 --run $k
+  .venv/bin/python src/run_eval.py deepseek few_shot --temperature 0.7 --run $k
+done
+.venv/bin/python src/repeats.py results/repeats/deepseek_fewshot_t0_run*.jsonl            # variance
+.venv/bin/python src/repeats.py results/repeats/deepseek_fewshot_t0.7_run*.jsonl \
+  --fallback results/repeats/deepseek_fewshot_t0_run1.jsonl \
+  --vote-out results/repeats/deepseek_fewshot_t0.7_vote.jsonl                             # majority vote
+.venv/bin/python src/score.py results/repeats/deepseek_fewshot_t0.7_vote.jsonl results/repeats/deepseek_fewshot_t0_run1.jsonl
 ```
 
 `run_eval.py` writes each row as it goes and skips ids already in the results file, so rerun it after a

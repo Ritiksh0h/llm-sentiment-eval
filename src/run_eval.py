@@ -1,6 +1,7 @@
 """Run one (model, prompt) pair over data/sample_200.jsonl -> results/<model>_<prompt>[_reason].jsonl
 
-Usage: python src/run_eval.py deepseek zero_shot [--reason]
+Usage: python src/run_eval.py deepseek zero_shot [--reason] [--temperature T --run K]
+Repeat runs (--run and/or --temperature) go to results/repeats/<model>_<prompt>_t<T>_run<K>.jsonl.
 Resumable: ids already in the results file are skipped, so just rerun after a crash.
 """
 import argparse
@@ -69,11 +70,11 @@ def env(name):
     sys.exit(f"{name} missing from .env")
 
 
-def call(p, key, prompt, reason=False):
+def call(p, key, prompt, reason=False, temperature=0):
     """Returns (message, usage, finish_reason, latency_ms)."""
     body = json.dumps({
         "model": p["model"],
-        "temperature": 0,
+        "temperature": temperature,
         # Reasoning needs room: at 50 the trace gets cut off and the answer never arrives.
         "max_tokens": 4000 if reason else 50,
         "messages": [{"role": "user", "content": prompt}],
@@ -110,26 +111,34 @@ def main():
     ap.add_argument("provider", choices=PROVIDERS)
     ap.add_argument("prompt_name", help="file name in prompts/, without .txt")
     ap.add_argument("--reason", action="store_true", help="turn the model's native reasoning on")
+    ap.add_argument("--temperature", type=float, default=0.0, help="default 0; e.g. 0.7 for self-consistency")
+    ap.add_argument("--run", type=int, help="repeat-run index, kept in the file name")
     args = ap.parse_args()
     provider, prompt_name, reason = args.provider, args.prompt_name, args.reason
     p = PROVIDERS[provider]
     key = env(p["key"])
     template = (ROOT / "prompts" / f"{prompt_name}.txt").read_text()
     rows = [json.loads(l) for l in (ROOT / "data" / "sample_200.jsonl").open()]
-    out = ROOT / "results" / f"{provider}_{prompt_name.replace('_', '')}{'_reason' if reason else ''}.jsonl"
-    out.parent.mkdir(exist_ok=True)
+    name = f"{provider}_{prompt_name.replace('_', '')}{'_reason' if reason else ''}"
+    if args.run or args.temperature:  # repeat runs never overwrite or resume into the main results
+        out = ROOT / "results" / "repeats" / f"{name}_t{args.temperature:g}_run{args.run or 1}.jsonl"
+    else:
+        out = ROOT / "results" / f"{name}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
     done = {json.loads(l)["id"] for l in out.open()} if out.exists() else set()
 
     with out.open("a") as f:
         for n, r in enumerate(rows, 1):
             if r["id"] in done:
                 continue
-            msg, usage, finish, ms = call(p, key, template.replace("{text}", r["text"]), reason)
+            msg, usage, finish, ms = call(p, key, template.replace("{text}", r["text"]), reason, args.temperature)
             raw = msg.get("content") or ""  # parse the answer only, never the reasoning trace
             row = {"id": r["id"], "text": r["text"], "true_label": r["label"],
                    "raw_response": raw, "parsed_label": parse(raw),
                    "reasoning": msg.get("reasoning_content") or msg.get("reasoning") or "",
                    "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+                   # Both sides of the bill: reasoning mode can change prompt tokens too.
+                   "prompt_tokens": usage.get("prompt_tokens"),
                    "completion_tokens": usage.get("completion_tokens"),
                    "finish_reason": finish, "latency_ms": ms}
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
