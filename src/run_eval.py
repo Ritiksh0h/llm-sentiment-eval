@@ -1,7 +1,9 @@
-"""Run one (model, prompt) pair over data/sample_200.jsonl -> results/<model>_<prompt>[_reason].jsonl
+"""Run one (model, prompt) pair over a sample -> <results dir>/<model>_<prompt>[_reason].jsonl
 
-Usage: python src/run_eval.py deepseek zero_shot [--reason] [--temperature T --run K]
-Repeat runs (--run and/or --temperature) go to results/repeats/<model>_<prompt>_t<T>_run<K>.jsonl.
+Usage: python src/run_eval.py deepseek zero_shot [--reason] [--sample FILE] [--temperature T --run K]
+Results dir: results/ for the default v1 sample (data/sample_200.jsonl), results/<sample name>/ for any
+other, e.g. --sample data/sample_800.jsonl -> results/sample_800/. Repeat runs (--run and/or
+--temperature) go to <results dir>/repeats/<model>_<prompt>_t<T>_run<K>.jsonl.
 Resumable: ids already in the results file are skipped, so just rerun after a crash.
 """
 import argparse
@@ -113,19 +115,26 @@ def main():
     ap.add_argument("--reason", action="store_true", help="turn the model's native reasoning on")
     ap.add_argument("--temperature", type=float, default=0.0, help="default 0; e.g. 0.7 for self-consistency")
     ap.add_argument("--run", type=int, help="repeat-run index, kept in the file name")
+    ap.add_argument("--sample", type=Path, default=ROOT / "data" / "sample_200.jsonl", help="default: v1's 200 tweets")
     args = ap.parse_args()
     provider, prompt_name, reason = args.provider, args.prompt_name, args.reason
     p = PROVIDERS[provider]
     key = env(p["key"])
     template = (ROOT / "prompts" / f"{prompt_name}.txt").read_text()
-    rows = [json.loads(l) for l in (ROOT / "data" / "sample_200.jsonl").open()]
+    rows = [json.loads(l) for l in args.sample.open()]
+    # Each sample gets its own results dir, so another sample's results can never land in v1's files.
+    base = ROOT / "results"
+    if args.sample.resolve() != (ROOT / "data" / "sample_200.jsonl").resolve():
+        base = base / args.sample.stem
     name = f"{provider}_{prompt_name.replace('_', '')}{'_reason' if reason else ''}"
     if args.run or args.temperature:  # repeat runs never overwrite or resume into the main results
-        out = ROOT / "results" / "repeats" / f"{name}_t{args.temperature:g}_run{args.run or 1}.jsonl"
+        out = base / "repeats" / f"{name}_t{args.temperature:g}_run{args.run or 1}.jsonl"
     else:
-        out = ROOT / "results" / f"{name}.jsonl"
+        out = base / f"{name}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
     done = {json.loads(l)["id"] for l in out.open()} if out.exists() else set()
+    if not done <= {r["id"] for r in rows}:  # resuming must never mix two samples in one file
+        sys.exit(f"{out.relative_to(ROOT)} holds tweets that aren't in {args.sample.name}; refusing to append")
 
     with out.open("a") as f:
         for n, r in enumerate(rows, 1):

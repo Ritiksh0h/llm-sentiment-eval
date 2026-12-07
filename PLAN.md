@@ -272,7 +272,7 @@ no new task, no UI. **No prompt edits after the first v2 result is seen.**
 
 - [ ] `prompts/neutral_defined.txt` and the three hypotheses committed **before** v2 Part 1 starts and before any call on the 800
 - [ ] `data/sample_800.jsonl` committed: 800 tweets, natural distribution, no overlap with v1 (asserted in code)
-- [ ] All eight runs completed, outputs committed in `results/v2/`
+- [ ] All eight runs completed, outputs committed in `results/sample_800/`
 - [ ] README v2 section: the 2×2×2 table, paired tests, each hypothesis marked supported or not
 - [ ] Failure analysis of the best v2 run, with bucket counts compared against v1's
 - [ ] Bucket agreement: a second labeller (or you, blind, a week later), Cohen's kappa reported
@@ -326,7 +326,8 @@ output format, use the **validation** split.
 ## v2 Phase 3 — Harness changes
 
 1. `run_eval.py`: the sample file and reasoning on/off become arguments. Name outputs by every factor,
-   e.g. `results/v2/groq_neutraldefined_reason.jsonl`.
+   e.g. `results/sample_800/groq_neutraldefined_reason.jsonl`. *(Built: `--sample data/sample_800.jsonl`
+   picks the dir automatically, and the script refuses to resume into a file from another sample.)*
 2. Reasoning-on settings per provider. Verify each with one call before any full run:
    - DeepSeek: `thinking: {type: enabled}`
    - Groq Qwen: `reasoning_effort: default`. **v1's test showed Qwen on Groq gives no reasoning
@@ -381,10 +382,10 @@ least one false positive. H1–H3 are the primary results; every other compariso
 ```
 data/sample_800.jsonl
 prompts/neutral_defined.txt
-results/v2/
-  {deepseek,groq}_{zeroshot,neutraldefined}_{noreason,reason}.jsonl
-  variance/deepseek_zeroshot_noreason_run2.jsonl
-  variance/deepseek_zeroshot_noreason_run3.jsonl
+results/sample_800/
+  {deepseek,groq}_{zeroshot,neutraldefined}.jsonl           # reasoning off
+  {deepseek,groq}_{zeroshot,neutraldefined}_reason.jsonl    # reasoning on
+  repeats/deepseek_zeroshot_t0_run{2,3}.jsonl                 # + the main run = 3
 ```
 
 ---
