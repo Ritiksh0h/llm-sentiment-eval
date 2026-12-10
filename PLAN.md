@@ -329,9 +329,9 @@ output format, use the **validation** split.
    e.g. `results/sample_800/groq_neutraldefined_reason.jsonl`. *(Built: `--sample data/sample_800.jsonl`
    picks the dir automatically, and the script refuses to resume into a file from another sample.)*
 2. Reasoning-on settings per provider. Verify each with one call before any full run:
-   - DeepSeek: `thinking: {type: enabled}`
-   - Groq Qwen: `reasoning_effort: default`. **v1's test showed Qwen on Groq gives no reasoning
-     unless asked**, so check the reasoning token count is above zero.
+   - DeepSeek: `thinking: {type: enabled}`, `reasoning_effort: high` (its default level)
+   - Groq Qwen: `reasoning_effort: high`. **`default`, or leaving it out, gives no reasoning on this
+     model** (verified in v2 Part 1), so check the reasoning token count is above zero.
 3. Raise `max_tokens` for reasoning runs (e.g. 4000). At v1's 50, reasoning gets cut off and the reply comes back empty.
 4. Log `reasoning_tokens` on every row. It proves reasoning actually ran and gives you the cost.
 5. Parse only the reply's `content`, never the reasoning text. If reasoning leaks into `content`
