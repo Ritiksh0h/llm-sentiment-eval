@@ -270,14 +270,14 @@ no new task, no UI. **No prompt edits after the first v2 result is seen.**
 
 ## v2 Definition of done
 
-- [ ] `prompts/neutral_defined.txt` and the three hypotheses committed **before** v2 Part 1 starts and before any call on the 800
-- [ ] `data/sample_800.jsonl` committed: 800 tweets, natural distribution, no overlap with v1 (asserted in code)
+- [x] `prompts/neutral_defined.txt` and the three hypotheses committed **before** v2 Part 1 starts and before any call on the 800
+- [x] `data/sample_800.jsonl` committed: 800 tweets, natural distribution, no overlap with v1 (asserted in code)
 - [ ] All eight runs completed, outputs committed in `results/sample_800/`
 - [ ] README v2 section: the 2×2×2 table, paired tests, each hypothesis marked supported or not
 - [ ] Failure analysis of the best v2 run, with bucket counts compared against v1's
 - [ ] Bucket agreement: a second labeller (or you, blind, a week later), Cohen's kappa reported
 - [ ] Variance: the DeepSeek baseline cell run three times, spread reported
-- [ ] v1 files still rebuild byte-identical
+- [x] v1 files still rebuild byte-identical
 
 ---
 
